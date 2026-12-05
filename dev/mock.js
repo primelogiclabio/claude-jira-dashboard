@@ -3,6 +3,7 @@
 //   | 'noschedule' (no scheduled refresh set up) | 'legacyhide' (New Tickets saved with the older list of statuses to hide)
 //   | 'stale' (last refreshed yesterday: the page refreshes on open, behind the "What you missed" overlay) | 'stalefail' (that refresh fails)
 //   | 'nothingmissed' (everything reviewed and nothing changed since the last visit: no overlay)
+//   | 'drops' (the last refresh dropped tickets from New Tickets, and the next one drops more)
 (() => {
   const mode = window.__previewState || 'full';
   const now = Date.now();
@@ -76,11 +77,36 @@
     for (const x of newRows.concat(recentRows)) docs['reviews/' + x.key] = { reviewedAt: iso(0.2 * H), updated: x.updated };
     lastVisit = iso(0.5 * H);
   }
+  // 'drops': the last refresh dropped one ticket for each reason, so the banner shows on New Tickets. New Tickets also
+  // carries tickets the next refresh drops: OPS-5 (OPS isn't tracked), APP-205 (Jira won't return it), APP-206 (Paused,
+  // which the tab no longer shows), and 52 more, which with the others carried go past the carried-over limit.
+  const recheckable = [];
+  if (mode === 'drops') {
+    const old = (key, summary, status, hoursAgo) => mk(key, summary, 'Task', status, 'To Do', null, hoursAgo + 10, hoursAgo, { seen: iso(hoursAgo * H) });
+    const more = Array.from({ length: 52 }, (_, i) => old('APP-' + (500 + i), 'Backlog ticket ' + (i + 1), 'To Do', 30 + i));
+    const odd = [old('OPS-5', 'Renew the build server certificate', 'To Do', 26), old('APP-205', 'Old import job retries forever', 'To Do', 27), old('APP-206', 'Draft a retention policy for logs', 'Paused', 28)];
+    recheckable.push(...more, odd[0], odd[2]);
+    const statuses = ['To Do', 'Blocked', 'Backlog', 'In Progress', 'In Review', 'Done'];
+    docs['settings/main'] = { tabs: { new: { issueTypes: [], statuses } } };
+    docs['tabs/new'] = {
+      ...docs['tabs/new'], statuses,
+      rows: docs['tabs/new'].rows.concat(odd.concat(more).map((x) => ({ ...x, carried: true }))),
+      carried: 1 + odd.length + more.length,
+      dropped: [
+        { ...old('APP-150', 'Retire the old export endpoint', 'To Do', 200), reason: 'cap' },
+        { ...old('CF-12', 'Update the vendor contact list', 'To Do', 60), reason: 'project' },
+        { ...old('APP-180', 'Spike: try the new chart library', 'Paused', 90), reason: 'settings' },
+        { ...old('APP-170', 'Duplicate of APP-160', 'To Do', 120), reason: 'gone' },
+      ],
+    };
+  }
   window.__mockDocs = docs;
 
   // Browser storage is blocked in local previews, so the page gets an in-memory stand-in, seeded with the last visit.
-  // Choices last until reload.
+  // Choices last until reload. 'drops' marks the overlay as shown today, so it stays shut.
+  const today = new Date(now);
   const store = new Map([['jira-dashboard-last-visit', lastVisit]]);
+  if (mode === 'drops') store.set('jira-dashboard-missed-day', today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0'));
   window.__mockStorage = store;
   try {
     Object.defineProperty(window, 'localStorage', {
@@ -134,7 +160,7 @@
       // Re-reads by key answer from how the tickets look now: APP-350 has been paused and OPS-17 started; unknown keys are skipped.
       if (q.startsWith('key in')) {
         if (window.__mcpFailKeyIn) throw { code: 'tool_error', message: 'mock key search failure', server };
-        const now = Object.fromEntries(newRows.concat(recentRows, mineRows).map((x) => [x.key, x]));
+        const now = Object.fromEntries(newRows.concat(recentRows, mineRows, recheckable).map((x) => [x.key, x]));
         now['APP-350'] = { ...recentRows[0], status: 'Paused', statusCategory: 'To Do', updated: iso(1.5 * H) };
         now['OPS-17'] = mk('OPS-17', 'Rotate the staging database credentials', 'Task', 'In Progress', 'In Progress', 'Mei Chen', 300, 4);
         list = [...q.matchAll(/"([^"]+)"/g)].map((m) => now[m[1]]).filter(Boolean);

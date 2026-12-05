@@ -80,6 +80,7 @@ Documents:
   - `rows`: this window's tickets (up to the row cap, most recently created first on New Tickets, most recently updated first on Recent), then the carried ones, newest `seen` first
   - `total`: how many tickets matched this window's search, which can be more than the window's rows
   - `carried`: how many rows came from earlier windows
+  - `dropped`: the carried rows this refresh dropped, newest `seen` first, or `[]`. Each is a row (with `seen`, without `carried`) plus `reason`: `cap` (past the carried-over cap), `project` (its project isn't tracked any more), `settings` (the tab's types or statuses leave it out) or `gone` (the recheck didn't return it). Reviewed rows, and Recent rows now on New Tickets, aren't drops.
   - `jql`: the query, for display, with the window start as an absolute date
   - `issueTypes`, `statuses` and `ignoreStatuses`: the tab settings the refresh used
 - `tabs/mine`: `rows`, `total`, `jql`, `issueTypes`, `statuses` and `ignoreStatuses`, with no review marks
@@ -119,12 +120,13 @@ A tab is one document, not one per ticket, because a batch takes at most 50 writ
 5. **Build the tabs.** Make rows from each search in the order Jira returned them. Give each New and Recent row a `seen`: the one it had on either tab before, or now. Then carry over the backlog:
    - **New Tickets**: this window's rows, then the old New rows that aren't reviewed and aren't among them, with `carried: true`.
    - **Recent**: this window's rows minus any ticket now on New Tickets, then the old Recent rows that aren't reviewed and aren't on either list, with `carried: true`.
-   - A carried row takes its ticket's current fields, from any of the three searches or the recheck, and keeps its `seen`. Drop one the recheck didn't return.
-   - Drop carried rows whose project isn't tracked any more (the key's prefix gives the project), or whose type or status the tab's settings now leave out, so a project removed, a status no longer shown, or a ticket moved into a status the tab doesn't show clears its row too.
-   - Order carried rows newest `seen` first, and keep at most the carried-over cap per tab.
+   - A carried row takes its ticket's current fields, from any of the three searches or the recheck, and keeps its `seen`. Drop one the recheck didn't return (`gone`).
+   - Drop carried rows whose project isn't tracked any more (`project`; the key's prefix gives the project), or whose type or status the tab's settings now leave out (`settings`), so a project removed, a status no longer shown, or a ticket moved into a status the tab doesn't show clears its row too.
+   - Then order the carried rows left newest `seen` first, keep at most the carried-over cap per tab, and drop the rest (`cap`). The cap comes last, so rows dropped for other reasons don't take its places.
+   - Keep each dropped row with its reason for the tab's `dropped` (The data, above), so the page can say what went and why.
    - Write each tab's `jql` for display with the window start as an absolute local date, `"yyyy-MM-dd HH:mm"` in place of `-<N>m`. Don't build Jira search links: the page shows the query as text only.
 6. **Write**, in one batch on the dashboard (Artifact tools, above):
-   - `set` `tabs/new` and `tabs/recent` with `rows`, `total`, `carried`, `jql`, `issueTypes`, `statuses` and `ignoreStatuses`
+   - `set` `tabs/new` and `tabs/recent` with `rows`, `total`, `carried`, `dropped`, `jql`, `issueTypes`, `statuses` and `ignoreStatuses`
    - `set` `tabs/mine` with `rows`, `total`, `jql`, `issueTypes`, `statuses` and `ignoreStatuses`
    - unless the recheck failed: `set` `tabs/flagged` with `rows`, each flagged ticket's current row (from the searches or the recheck, without `seen` or `carried`), and `at` (now)
    - `set` `refresh/main` with `at` (now), `since` (the window start), `site`, `projects` (the tracked projects this refresh searched), and `schedule` (the one the task now runs on) when the task exists
@@ -132,7 +134,7 @@ A tab is one document, not one per ticket, because a batch takes at most 50 writ
    - `delete` the `reviews` documents whose ticket is now on neither New Tickets nor Recent, at most 40 per refresh; the next refresh deletes the rest
 
    Pass each read document's `version` as `if_version`; leave it out only for a document that doesn't exist yet. If the batch is refused because a document changed in between (say the user ticked a review), read again and redo steps 5 and 6. Never write `settings/main` during a refresh, except to clear its `schedule` when turning the scheduled refresh off: a re-read request is done once `types/main.at` is later than it, and a schedule change once `refresh/main.schedule` matches it. Never write or delete `flags` during a refresh either: a flag stays until the user unflags it.
-7. **Report.** On demand, reply with the counts per tab, how many tickets are left to review, up to five of them (key, summary, status) and the page's link. Mention when a `total` is more than the rows shown. A scheduled run writes and ends with one line: the counts, how many to review, and the new schedule if it changed.
+7. **Report.** On demand, reply with the counts per tab, how many tickets are left to review, up to five of them (key, summary, status) and the page's link. Mention when a `total` is more than the rows shown, and when a tab dropped carried tickets: how many and why, and that flagging one keeps it on the Flagged tab. A scheduled run writes and ends with one line: the counts, how many to review, how many dropped if any, and the new schedule if it changed.
 
 Never republish the page to refresh it. Its code changes only when the user asks for a change to the page itself.
 
@@ -200,6 +202,7 @@ The page shows:
 - **Project and assignee view:** two menus above the rows, "All projects" and "All assignees" by default, that show one project's rows, or one assignee's (or Unassigned), or both. The assignee menu shows once the rows have more than one assignee, so not on My Tickets. They change nothing in the data; each device remembers its choices per tab in browser storage.
 - **Layout:** a **List / By type** switch above the rows, List by default. By type puts the rows in one section per ticket type, A to Z ("No type" last), each keeping the list's order and headed by the type, its row count and, on New Tickets and Recent, how many are left to review. A section's heading collapses or expands it, and **Collapse all** / **Expand all** does every section. It changes nothing in the data; each device remembers the layout and the collapsed types per tab in browser storage.
 - **Mark all reviewed** above the rows on New Tickets and Recent, while any are left; with one project or assignee shown, it marks only the rows shown ("Mark all APP reviewed", "Mark all shown reviewed"), collapsed sections included, and its tooltip says how many.
+- **Dropped tickets:** on New Tickets and Recent, when the last refresh dropped carried rows (`dropped`), a banner above the rows says how many and why ("3 tickets dropped off New Tickets at the last refresh: 2 past the 50 carried-over limit, 1 from a project no longer tracked. Flag one to keep it."). **Show them** lists each with its key, a flag button, status, reason and summary; flagging one opens its note box there. **×** hides it on this device until a later refresh drops more: `jira-dashboard-drops-hidden-<tab>` in browser storage holds that refresh's `at`.
 - **More than fit:** "25 of 40 shown". There are no links to Jira searches; each tab's query shows as text under its rows, and ticket keys link to their tickets.
 - **Nothing there:** "No new tickets since Fri 8:00", "No open tickets assigned to you", and so on.
 - **Pickers** in Settings show the chosen items as chips with × to remove them, and **Choose…** opens a panel with a filter box and the options in aligned columns, grouped. In Tab settings each group has **Select all**, or **Clear** once all its options are ticked, acting on the options the filter shows. The Projects picker has none, since each tracked project costs Jira reads and goes into every query.

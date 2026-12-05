@@ -41,3 +41,5 @@ Build 'legacy-hide' 'legacyhide' $null
 Build 'stale' 'stale' $null
 Build 'stale-fail' 'stalefail' $null
 Build 'nothing-missed' 'nothingmissed' $null
+Build 'drops' 'drops' $null
+Build 'drops-dark' 'drops' 'dark'

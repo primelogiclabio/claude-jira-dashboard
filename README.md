@@ -37,6 +37,13 @@ ticket drops off at the next refresh, and comes back on Recent if someone
 updates it again. The tab badges count what's left to review, and
 **Mark all reviewed** clears a tab.
 
+An unreviewed ticket can still drop off: each tab carries at most 50 from
+earlier days, and a ticket also goes when its project is no longer tracked,
+the tab's settings no longer show its type or status, or Jira no longer
+returns it. When a refresh drops any, a banner on the tab says how many and
+why, and **Show them** lists them, each with a flag button: flagging one keeps
+it on **Flagged**. **×** hides the banner until a later refresh drops more.
+
 ### What you missed
 
 The first time you open the dashboard each day, an overlay lists what's
@@ -155,7 +162,8 @@ Notes specific to this skill:
   connector) into `dev/out/`, one file per state: full, dark, no refresh yet,
   empty, a dashboard from before the newer tabs, no scheduled refresh, an older
   list of statuses to hide, last refreshed yesterday (with the refresh on open
-  working or failing), and nothing missed. The mock also stands in for browser
+  working or failing), nothing missed, and tickets dropped at the last refresh
+  (light and dark; its Refresh drops one for each reason). The mock also stands in for browser
   storage, which local previews block, with a last visit set for each state.
 - [`SKILL.md`](SKILL.md) holds the rules Claude follows; the page's own
   refresh in `template.html` follows the same rules and keeps its own copy of
