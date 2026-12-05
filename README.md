@@ -37,6 +37,23 @@ ticket drops off at the next refresh, and comes back on Recent if someone
 updates it again. The tab badges count what's left to review, and
 **Mark all reviewed** clears a tab.
 
+### What you missed
+
+The first time you open the dashboard each day, an overlay lists what's
+waiting for you:
+- new tickets to review that came in since your last visit;
+- tickets still waiting from before, each with the day it came in;
+- your own tickets that changed since your last visit.
+
+Each group shows up to five tickets, with a button that opens its tab.
+**Got it**, Esc or a click outside closes the overlay until tomorrow. If the
+dashboard hasn't been refreshed yet today, the page refreshes it behind the
+overlay, and today's tickets join it as they arrive. With nothing waiting,
+the overlay doesn't open. Each device remembers your last visit on its own.
+
+This is the dashboard's reminder. A scheduled refresh can't send you a
+desktop or phone notification.
+
 ### Flagging for discussion
 
 Click the flag next to a ticket's key, on any tab, to keep it on **Flagged**
@@ -78,7 +95,7 @@ an Editor) can read them. They're refreshed three ways, all by the same rules:
   dashboard").
 - **From the page:** the **Refresh** button, or saving a setting, queries Jira
   through your own Atlassian connector. claude.ai asks you to allow that the
-  first time.
+  first time. Opening a page that wasn't refreshed yet today refreshes it too.
 
 ## What it needs
 
@@ -136,7 +153,10 @@ Notes specific to this skill:
 - `dev/build-preview.ps1` builds local previews of the page with made-up data
   (`dev/mock.js`, which stands in for claude.ai's database and the Atlassian
   connector) into `dev/out/`, one file per state: full, dark, no refresh yet,
-  empty, a dashboard from before the newer tabs, and no scheduled refresh.
+  empty, a dashboard from before the newer tabs, no scheduled refresh, an older
+  list of statuses to hide, last refreshed yesterday (with the refresh on open
+  working or failing), and nothing missed. The mock also stands in for browser
+  storage, which local previews block, with a last visit set for each state.
 - [`SKILL.md`](SKILL.md) holds the rules Claude follows; the page's own
   refresh in `template.html` follows the same rules and keeps its own copy of
   the row caps and the window with no schedule, so change them together.

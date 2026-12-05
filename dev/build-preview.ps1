@@ -38,3 +38,6 @@ Build 'empty-dark' 'empty' 'dark'
 Build 'old-tabs' 'oldtabs' $null
 Build 'no-schedule' 'noschedule' $null
 Build 'legacy-hide' 'legacyhide' $null
+Build 'stale' 'stale' $null
+Build 'stale-fail' 'stalefail' $null
+Build 'nothing-missed' 'nothingmissed' $null

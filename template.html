@@ -297,6 +297,36 @@ td.when { font-variant-numeric: tabular-nums; }
 .foot { color: var(--muted); font-size: 0.8rem; }
 .foot code { font-family: var(--font-mono); font-size: 0.76rem; }
 
+/* "What you missed": a modal on the first open each day, over the page. */
+.missed {
+  width: min(600px, calc(100vw - 32px)); max-height: min(80vh, 680px); overflow: auto; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28);
+}
+.missed::backdrop { background: rgba(10, 14, 20, 0.5); }
+.missed .inner { display: grid; gap: 16px; padding: 20px 22px 18px; }
+.missed h2 { margin: 0; font-family: var(--font-display); font-stretch: 82%; font-weight: 700; font-size: 1.35rem; }
+.missed .sub { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+.missed section { display: grid; gap: 4px; }
+.missed .ghead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.missed h3 { margin: 0; font-size: 0.98rem; font-weight: 600; }
+.missed h3 b { font-variant-numeric: tabular-nums; }
+.missed .ghead .linkbtn { font-size: 0.88rem; }
+.missed ul { list-style: none; margin: 0; padding: 0; }
+.missed li { display: grid; gap: 2px; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }
+.missed li .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.missed li a { font-family: var(--font-mono); font-size: 0.86rem; color: var(--accent); text-decoration: none; font-variant-ligatures: none; }
+.missed li a:hover { text-decoration: underline; }
+.missed li .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
+.missed .tag { color: var(--muted); font-size: 0.8rem; }
+.missed .chip { margin-left: 0; }
+/* Pinned to the bottom, so focusing Got it on open doesn't scroll the heading away. */
+.missed .actions { justify-content: flex-end; position: sticky; bottom: 0; background: var(--surface); padding-top: 10px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) {
+  .missed { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 16px); }
+  .missed .inner { padding: 16px 14px 14px; }
+}
+
 @media (max-width: 860px) {
   h1 { font-size: 1.45rem; }
   .side { align-items: flex-start; }
@@ -382,8 +412,9 @@ td.when { font-variant-numeric: tabular-nums; }
     </div>
   </details>
   <!-- The plugin version this page was built from; dev/build-preview.ps1 checks it matches .claude-plugin/plugin.json. -->
-  <footer class="foot">jira-dashboard <code id="page-version">0.9.1</code></footer>
+  <footer class="foot">jira-dashboard <code id="page-version">0.10.0</code></footer>
 </div>
+<dialog class="missed" id="missed" aria-labelledby="missed-title"></dialog>
 
 <script>
 (() => {
@@ -404,7 +435,8 @@ td.when { font-variant-numeric: tabular-nums; }
   const CARRY_CAP = 50;
   const NO_SCHEDULE_WINDOW = { days: [1, 2, 3, 4, 5], time: '00:00' };
   const JIRA = 'Atlassian MCP';
-  const state = { refresh: undefined, tabs: {}, settings: undefined, types: undefined, reviews: {}, flags: {}, flagRows: null, db: null, mcp: null, active: 'new', slow: false, error: '', closed: '' };
+  const state = { refresh: undefined, tabs: {}, settings: undefined, types: undefined, reviews: {}, flags: {}, flagRows: null, db: null, mcp: null, active: 'new', slow: false, error: '', closed: '',
+    loaded: false, reviewsLoaded: false, flagsLoaded: false };
   const pull = { running: false, msg: '' };
   const marking = { keys: new Set(), all: '', flags: new Set() };
   // The note being edited on the Flagged tab: its ticket key and the unsaved text.
@@ -1378,10 +1410,12 @@ td.when { font-variant-numeric: tabular-nums; }
     }
   }
 
+  // Resolves true once the tabs are written, false when it failed or couldn't start.
   async function refreshNow(opts) {
     const r = state.refresh;
     const projects = (opts && opts.projects) || trackedProjects();
-    if (!state.mcp || pull.running || !r || !safeUrl(r.site) || !projects.length) return;
+    if (!state.mcp || pull.running || !r || !safeUrl(r.site) || !projects.length) return false;
+    let ok = false;
     pull.running = true;
     pull.msg = 'Refreshing…';
     render();
@@ -1469,6 +1503,7 @@ td.when { font-variant-numeric: tabular-nums; }
         await state.db.doc('tabs/flagged').set({ rows: flagRows, at: nowIso });
       }
       await state.db.doc('refresh/main').update({ at: nowIso, since: start.toISOString(), projects });
+      ok = true;
       pull.msg = '';
       if (opts && opts.filters) ui.msg = 'Saved and refreshed.';
       if (opts && opts.projects) ui.proj.msg = 'Saved and refreshed.';
@@ -1480,6 +1515,7 @@ td.when { font-variant-numeric: tabular-nums; }
     pull.running = false;
     ui.key = '';
     render();
+    return ok;
   }
 
   function renderRefresh() {
@@ -1729,11 +1765,140 @@ td.when { font-variant-numeric: tabular-nums; }
     render();
   }
 
+  // ---- What you missed: an overlay on the first open each day ----
+
+  // The first time the page opens each day on this device, an overlay lists the tickets left to review, split into
+  // the ones that came in since the last visit and the ones still waiting from before, and the user's own tickets
+  // updated since. It opens at once with what the dashboard has; a dashboard not refreshed yet today refreshes
+  // behind it, and what that brings joins it. Both marks are per-device browser storage; with storage blocked
+  // there's no last visit (the start of today stands in) and it shows on each load.
+  const VISIT_KEY = 'jira-dashboard-last-visit', MISSED_DAY_KEY = 'jira-dashboard-missed-day';
+  const readStore = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const writeStore = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not remembered */ } };
+  const localDay = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const lastVisit = readStore(VISIT_KEY);
+  // since: the last visit, read once at load. auto: the refresh on open, '' until it starts, then running, done or failed.
+  const missed = {
+    since: lastVisit ? toDate(lastVisit) : null, shownToday: readStore(MISSED_DAY_KEY) === localDay(new Date()),
+    visited: false, decided: false, open: false, auto: '', sig: '',
+  };
+  const MISSED_SHOW = 5;
+  const MISSED_GROUPS = [
+    ['fresh', (n) => (n === 1 ? ' new ticket to review' : ' new tickets to review')],
+    ['waiting', () => ' still waiting from before'],
+    ['mine', (n) => (n === 1 ? ' of your tickets changed' : ' of your tickets changed')],
+  ];
+  const isStale = () => { const at = toDate(state.refresh && state.refresh.at); return !!at && at < startOfToday(); };
+  const canPull = () => !!state.mcp && !!state.refresh && !!safeUrl(state.refresh.site) && trackedProjects().length > 0;
+  // A refresh reads the settings, types, reviews and flags, so it waits until they've all loaded.
+  const readyToPull = () => state.loaded && state.reviewsLoaded && state.flagsLoaded && state.settings !== undefined && state.types !== undefined;
+
+  function missedGroups() {
+    const since = missed.since || startOfToday();
+    const after = (iso) => { const d = toDate(iso); return !!d && d > since; };
+    const unreviewed = [];
+    for (const id of ['new', 'recent']) for (const row of rowsOf(state.tabs[id])) if (row && keyOk(row.key) && !isReviewed(row)) unreviewed.push({ row, tab: id });
+    const newest = (field) => (a, b) => (toDate(b.row[field]) || 0) - (toDate(a.row[field]) || 0);
+    return {
+      fresh: unreviewed.filter((x) => after(x.row.seen)).sort(newest('seen')),
+      waiting: unreviewed.filter((x) => !after(x.row.seen)).sort(newest('seen')),
+      mine: rowsOf(state.tabs.mine).filter((row) => row && keyOk(row.key) && after(row.updated)).map((row) => ({ row, tab: 'mine' })).sort(newest('updated')),
+    };
+  }
+
+  function checkMissed() {
+    if (state.closed || state.error || !state.loaded) return;
+    // Not refreshed yet today: refresh once, behind the overlay, so today's tickets and changes join it.
+    if (!missed.auto && !pull.running && isStale() && canPull() && readyToPull()) {
+      missed.auto = 'running';
+      refreshNow().then((ok) => { missed.auto = ok ? 'done' : 'failed'; render(); });
+    }
+    if (missed.decided || !state.reviewsLoaded) return;
+    if (!missed.visited) { missed.visited = true; writeStore(VISIT_KEY, new Date().toISOString()); }
+    if (missed.shownToday || !state.refresh) { missed.decided = true; return; }
+    const g = missedGroups();
+    if (g.fresh.length + g.waiting.length + g.mine.length) { missed.decided = true; openMissed(); return; }
+    // Nothing yet: wait while a refresh is due or still landing (it writes refresh/main last); otherwise stay quiet today.
+    const coming = missed.auto === 'running' || (missed.auto === 'done' && isStale()) || (!missed.auto && isStale() && canPull());
+    if (!coming) missed.decided = true;
+  }
+
+  function openMissed() {
+    const dlg = $('missed');
+    missed.open = true;
+    missed.sig = '';
+    renderMissed();
+    if (typeof dlg.showModal === 'function') { try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); } } else dlg.setAttribute('open', '');
+    writeStore(MISSED_DAY_KEY, localDay(new Date()));
+  }
+  function closeMissed() {
+    const dlg = $('missed');
+    if (typeof dlg.close === 'function' && dlg.open) dlg.close(); else dlg.removeAttribute('open');
+    missed.open = false;
+  }
+  function showTab(id) {
+    closeMissed();
+    state.active = id;
+    render();
+    const b = $('tab-' + id);
+    if (b) { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); b.focus(); }
+  }
+
+  function missedItem(x, group) {
+    const t = x.row, url = safeUrl(t.url), cat = CATEGORY[t.statusCategory] || 'todo';
+    return h('li', null,
+      h('div', { class: 'top' },
+        url ? h('a', { href: url, target: '_blank', rel: 'noopener', id: 'missed-' + group + '-' + t.key }, t.key) : h('span', null, t.key),
+        h('span', { class: 'lz' + (cat === 'todo' ? '' : ' ' + cat), title: t.statusCategory || '' }, t.status || ''),
+        h('span', { class: 'tag' }, group === 'mine' ? 'updated ' + dayTime(t.updated) : x.tab === 'new' ? 'on New Tickets' : 'on Recent'),
+        group === 'waiting' ? h('span', { class: 'chip', title: 'Not reviewed since it came in' }, 'from ' + dayName(t.seen)) : null),
+      h('div', { class: 'sum', title: t.summary || '' }, t.summary || ''));
+  }
+
+  // Redrawn only when what it shows changes, so the minute tick doesn't move focus inside it.
+  function renderMissed() {
+    if (!missed.open) return;
+    const dlg = $('missed');
+    const g = missedGroups(), r = state.refresh;
+    const status = missed.auto === 'running' ? 'Checking Jira for newer changes…'
+      : missed.auto === 'failed' ? "Couldn't check Jira: showing the refresh from " + dayTime(r && r.at) + '.'
+      : r && r.at ? 'Refreshed ' + dayTime(r.at) + '.' : '';
+    const sig = JSON.stringify([status, MISSED_GROUPS.map(([k]) => g[k].map((x) => [x.row.key, x.row.status, x.row.updated]))]);
+    if (sig === missed.sig) return;
+    missed.sig = sig;
+    const focusId = dlg.contains(document.activeElement) ? document.activeElement.id : '';
+    const sections = MISSED_GROUPS.filter(([k]) => g[k].length).map(([k, label]) => {
+      const list = g[k];
+      const target = k === 'mine' ? 'mine' : list.filter((x) => x.tab === 'recent').length > list.filter((x) => x.tab === 'new').length ? 'recent' : 'new';
+      const show = h('button', { type: 'button', class: 'linkbtn', id: 'missed-show-' + k }, 'Show on ' + TABS.find((t) => t.id === target).label);
+      show.addEventListener('click', () => showTab(target));
+      return h('section', { 'aria-labelledby': 'missed-h-' + k },
+        h('div', { class: 'ghead' }, h('h3', { id: 'missed-h-' + k }, h('b', null, String(list.length)), label(list.length)), show),
+        h('ul', null, list.slice(0, MISSED_SHOW).map((x) => missedItem(x, k))),
+        list.length > MISSED_SHOW ? h('p', { class: 'msg' }, '+ ' + (list.length - MISSED_SHOW) + ' more') : null);
+    });
+    const ok = h('button', { type: 'button', class: 'btn primary', id: 'missed-ok', autofocus: true }, 'Got it');
+    ok.addEventListener('click', closeMissed);
+    dlg.replaceChildren(h('div', { class: 'inner' },
+      h('div', null,
+        h('h2', { id: 'missed-title' }, 'What you missed'),
+        h('p', { class: 'sub', role: 'status' }, missed.since ? 'Since your last visit, ' + dayTime(missed.since.toISOString()) + '. ' : '', status)),
+      sections.length ? sections : h('p', { class: 'msg' }, "Nothing left to look at: you're all caught up."),
+      h('div', { class: 'actions' }, ok)));
+    if (focusId && $(focusId)) $(focusId).focus();
+  }
+  // Esc closes it natively; a click on the backdrop closes it too.
+  $('missed').addEventListener('close', () => { missed.open = false; });
+  $('missed').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeMissed(); });
+
   function render() {
     const sel = noteFocus();
     renderHeader(); renderRefresh(); renderSummary(); renderTabs(); renderPanel(); renderSettings();
     if (!$('settings').hidden) { renderSchedule(); renderProjects(); }
     restoreNoteFocus(sel);
+    checkMissed();
+    renderMissed();
   }
 
   async function boot() {
@@ -1769,7 +1934,7 @@ td.when { font-variant-numeric: tabular-nums; }
     const pending = new Set(['refresh/main', ...SEARCH_TABS.map((t) => t.doc)]);
     const settle = (path, meta) => {
       if (!meta.fromCache) pending.delete(path);
-      if (!pending.size) { clearTimeout(timer); state.slow = false; }
+      if (!pending.size) { clearTimeout(timer); state.slow = false; state.loaded = true; }
     };
     db.doc('refresh/main').onSnapshot((snap) => {
       state.refresh = snap.exists ? snap.data() : null;
@@ -1794,14 +1959,16 @@ td.when { font-variant-numeric: tabular-nums; }
       state.lists = snap.exists ? snap.data() : null;
       render();
     }, () => {});
-    // Review marks are optional: if they can't load, every row reads as not reviewed.
+    // Review marks are optional: if they can't load, every row reads as not reviewed, so there's no overlay either.
     db.collection('reviews').onSnapshot((snap) => {
       state.reviews = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+      state.reviewsLoaded = true;
       render();
-    }, () => {});
+    }, () => { missed.decided = true; });
     // Flags are optional too: if they can't load, nothing reads as flagged.
     db.collection('flags').onSnapshot((snap) => {
       state.flags = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+      state.flagsLoaded = true;
       render();
     }, () => {});
     // Flagged tickets' current rows, from the last refresh or a one-off re-read; without them the flags' own copies show.
@@ -1818,8 +1985,11 @@ td.when { font-variant-numeric: tabular-nums; }
     }
   }
 
-  // Keep "2 h ago" and recent-day labels current.
-  setInterval(() => { if (state.refresh) render(); }, 60000);
+  // Keep "2 h ago" and recent-day labels current, and the last visit, while the page is in view.
+  setInterval(() => {
+    if (state.refresh) render();
+    if (missed.visited && document.visibilityState === 'visible') writeStore(VISIT_KEY, new Date().toISOString());
+  }, 60000);
   boot();
 })();
 </script>
