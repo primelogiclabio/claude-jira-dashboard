@@ -134,6 +134,13 @@ The step-by-step instructions for both paths are in the
 [claude-tools README](https://github.com/primelogiclabio/claude-tools#installing).
 Notes specific to this skill:
 
+- **It brings skill-buddy with it.** The plugin lists
+  [skill-buddy](https://github.com/primelogiclabio/claude-skill-buddy) as a
+  dependency, so installing it in Claude Code installs that mod too: a pixel
+  character in a row above the prompt while the skill is running. To keep the
+  skill and not see the character, turn skill-buddy's `show` option off
+  (`claude plugin configure skill-buddy@claude-tools`). Used as a plain skill
+  or from your claude.ai account, nothing extra is installed.
 - **As a plain skill, without the plugin wrapper.** Clone this repo and link
   it into your skills directory. Put your clone's path in place of
   `C:\src\claude-jira-dashboard`:
