@@ -121,15 +121,15 @@ td.key .review input { accent-color: var(--accent); width: 16px; height: 16px; m
   font-size: 0.72rem; font-weight: 600; color: var(--warn); border: 1px solid currentColor; white-space: nowrap;
 }
 tr.reviewed td:not(.key), tr.reviewed td.key a { opacity: 0.55; }
-td.key .flag, td.key .recheck {
+td.key .flag, td.key .recheck, .drops .flag {
   appearance: none; border: 0; background: none; cursor: pointer;
   display: inline-flex; vertical-align: middle; margin-left: 6px; padding: 2px; border-radius: 4px;
   color: var(--muted); opacity: 0.55;
 }
-td.key .flag:hover, td.key .recheck:hover { opacity: 1; color: var(--ink); }
-td.key .flag.on { color: var(--accent); opacity: 1; }
-td.key .flag:disabled, td.key .recheck:disabled { cursor: default; opacity: 0.35; }
-td.key .flag:focus-visible, td.key .recheck:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
+td.key .flag:hover, td.key .recheck:hover, .drops .flag:hover { opacity: 1; color: var(--ink); }
+td.key .flag.on, .drops .flag.on { color: var(--accent); opacity: 1; }
+td.key .flag:disabled, td.key .recheck:disabled, .drops .flag:disabled { cursor: default; opacity: 0.35; }
+td.key .flag:focus-visible, td.key .recheck:focus-visible, .drops .flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
 .flag path, .recheck path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .flag.on path { fill: currentColor; }
 .noteline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 4px; font-size: 0.88rem; color: var(--muted); }
@@ -166,8 +166,9 @@ td.key .flag:focus-visible, td.key .recheck:focus-visible { outline: 2px solid v
   display: grid; gap: 10px; max-height: 22rem; overflow: auto;
   border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--bg);
 }
+/* The panel's padding leaves a gap above the sticky filter; the shadow paints it in the panel's colour, so options scroll out of sight. */
 .optpanel input[type="search"] {
-  position: sticky; top: 0; z-index: 1;
+  position: sticky; top: 0; z-index: 1; box-shadow: 0 -10px 0 10px var(--bg);
   font: inherit; font-size: 0.9rem; color: var(--ink); background: var(--surface);
   border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px;
 }
@@ -190,6 +191,27 @@ td.key .flag:focus-visible, td.key .recheck:focus-visible { outline: 2px solid v
 .viewpick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .panel { display: grid; gap: 10px; }
+/* Tickets the last refresh dropped from this tab, with why. */
+.drops {
+  display: grid; gap: 8px; padding: 10px 12px; border-radius: 8px; font-size: 0.92rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface));
+}
+.drops .head { display: flex; align-items: flex-start; gap: 8px 12px; }
+.drops .head p { margin: 0; flex: 1; }
+.drops .dropx {
+  appearance: none; border: 0; background: none; cursor: pointer;
+  color: var(--muted); font: inherit; font-size: 1.2rem; line-height: 1; padding: 0 4px; border-radius: 4px;
+}
+.drops .dropx:hover { color: var(--ink); }
+.drops .dropx:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.drops ul { list-style: none; margin: 0; padding: 0; }
+.drops li { display: grid; gap: 2px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--warn) 25%, var(--line)); min-width: 0; }
+.drops li .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.drops li a { font-family: var(--font-mono); font-size: 0.86rem; color: var(--accent); text-decoration: none; font-variant-ligatures: none; }
+.drops li a:hover { text-decoration: underline; }
+.drops li .flag { margin-left: 0; }
+.drops .tag { color: var(--muted); font-size: 0.8rem; }
 .caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; color: var(--muted); font-size: 0.88rem; }
 .more a, .caption a, .note a { color: var(--accent); font-weight: 600; text-decoration: none; }
 .more a:hover, .caption a:hover, .note a:hover { text-decoration: underline; }
@@ -412,7 +434,7 @@ td.when { font-variant-numeric: tabular-nums; }
     </div>
   </details>
   <!-- The plugin version this page was built from; dev/build-preview.ps1 checks it matches .claude-plugin/plugin.json. -->
-  <footer class="foot">jira-dashboard <code id="page-version">0.10.0</code></footer>
+  <footer class="foot">jira-dashboard <code id="page-version">0.11.0</code></footer>
 </div>
 <dialog class="missed" id="missed" aria-labelledby="missed-title"></dialog>
 
@@ -982,6 +1004,51 @@ td.when { font-variant-numeric: tabular-nums; }
     render();
   }
 
+  // ---- Tickets the last refresh dropped from New Tickets or Recent ----
+
+  // Each reason: how the banner counts it, and how a listed ticket says it.
+  const DROP_WHY = {
+    cap: [(n) => n + ' past the ' + CARRY_CAP + ' carried-over limit', 'Past the carried-over limit'],
+    project: [(n) => n + ' from a project no longer tracked', 'Project no longer tracked'],
+    settings: [(n) => n + " that this tab's settings don't show", "Type or status this tab doesn't show"],
+    gone: [(n) => n + ' that Jira no longer returns', 'Jira no longer returns it: deleted, moved or hidden from you'],
+  };
+  // The list is open per tab until reload; × hides the banner on this device until a later refresh drops something.
+  const drops = { open: {}, hidden: {} };
+  const dropsKey = (id) => 'jira-dashboard-drops-hidden-' + id;
+  function dropBanner(tab, t) {
+    const list = (Array.isArray(t.dropped) ? t.dropped : []).filter((x) => x && keyOk(x.key) && DROP_WHY[x.reason]);
+    const at = (state.refresh && state.refresh.at) || '';
+    if (!list.length || drops.hidden[tab.id] === at || (at && readStore(dropsKey(tab.id)) === at)) return null;
+    const counts = Object.keys(DROP_WHY).map((k) => [k, list.filter((x) => x.reason === k).length]).filter(([, n]) => n);
+    const open = !!drops.open[tab.id];
+    const toggle = h('button', { type: 'button', class: 'linkbtn', id: 'drops-toggle-' + tab.id, 'aria-expanded': String(open), 'aria-controls': 'drops-list-' + tab.id }, open ? 'Hide them' : 'Show them');
+    toggle.addEventListener('click', () => { drops.open[tab.id] = !open; renderKeepFocus(toggle.id); });
+    const hide = h('button', { type: 'button', class: 'dropx', id: 'drops-hide-' + tab.id, 'aria-label': 'Hide until the next refresh', title: 'Hide until the next refresh' }, '×');
+    hide.addEventListener('click', () => {
+      drops.hidden[tab.id] = at;
+      writeStore(dropsKey(tab.id), at);
+      renderKeepFocus('tab-' + tab.id);
+    });
+    const items = open ? h('ul', { id: 'drops-list-' + tab.id }, list.map((x) => {
+      const url = safeUrl(x.url), cat = CATEGORY[x.statusCategory] || 'todo';
+      return h('li', null,
+        h('div', { class: 'top' },
+          url ? h('a', { href: url, target: '_blank', rel: 'noopener' }, x.key) : h('span', null, x.key),
+          flagButton(x, tab),
+          x.status ? h('span', { class: 'lz' + (cat === 'todo' ? '' : ' ' + cat), title: x.statusCategory || '' }, x.status) : null,
+          h('span', { class: 'tag' }, DROP_WHY[x.reason][1])),
+        h('div', null, x.summary || ''),
+        noteLine(x, tab));
+    })) : null;
+    return h('div', { class: 'drops', role: 'region', 'aria-label': 'Tickets dropped at the last refresh' },
+      h('div', { class: 'head' },
+        h('p', null, h('b', null, list.length + (list.length === 1 ? ' ticket' : ' tickets')),
+          ' dropped off ' + tab.label + ' at the last refresh: ' + counts.map(([k, n]) => DROP_WHY[k][0](n)).join(', ') + '. Flag one to keep it. ', toggle),
+        hide),
+      items);
+  }
+
   function renderPanel() {
     const panel = $('panel');
     const tab = TABS.find((x) => x.id === state.active);
@@ -1005,6 +1072,8 @@ td.when { font-variant-numeric: tabular-nums; }
     const used = usedFilter(t);
     const filterText = (used.issueTypes.length ? ' · only ' + fewNames(used.issueTypes, 'types') : '')
       + (used.statuses.length ? ' · only ' + fewNames(used.statuses, 'statuses') : used.ignoreStatuses.length ? ' · hiding ' + fewNames(used.ignoreStatuses, 'statuses') : '');
+    const banner = tab.review ? dropBanner(tab, t) : null;
+    if (banner) kids.push(banner);
     if (!rows.length && tab.flags) {
       kids.push(note('Nothing flagged for discussion', 'Flag a ticket on any tab to keep it here, with a note, until you unflag it.'));
     } else if (!rows.length) {
@@ -1433,8 +1502,8 @@ td.when { font-variant-numeric: tabular-nums; }
         + (x.statuses.length ? ' AND status in (' + x.statuses.map(quote).join(', ') + ')'
           : x.ignoreStatuses.length ? ' AND status not in (' + x.ignoreStatuses.map(quote).join(', ') + ')' : '');
       // Carried rows follow the tracked projects and the tab's settings too, so a project dropped or a status no longer shown drops its old rows.
-      const allowed = (x) => (row) => projects.includes(projectOf(row))
-        && (!x.issueTypes.length || x.issueTypes.includes(row.type)) && statusShown(x, row.status);
+      const dropReason = (x, row) => (!projects.includes(projectOf(row)) ? 'project'
+        : (x.issueTypes.length && !x.issueTypes.includes(row.type)) || !statusShown(x, row.status) ? 'settings' : '');
       // Keys are quoted: some, such as CF, are JQL reserved words.
       const projectScope = 'project in (' + projects.map(quote).join(', ') + ')';
       // New Tickets by creation, so the row cap keeps the newest; the others by their last update.
@@ -1480,22 +1549,33 @@ td.when { font-variant-numeric: tabular-nums; }
         if (now) return { ...rowCopy(now), seen: row.seen, carried: true };
         return rechecked ? null : row;
       };
-      // Unreviewed rows from earlier windows stay on their tab, newest first, up to CARRY_CAP.
-      const carry = (prev, skip, x) => prev
-        .filter((row) => row && row.key && !skip.has(row.key) && !isReviewed(row))
-        .sort((a, b) => (toDate(b.seen) || 0) - (toDate(a.seen) || 0))
-        .slice(0, CARRY_CAP)
-        .map((row) => current({ ...row, carried: true }))
-        .filter((row) => row && allowed(x)(row));
+      // Unreviewed rows from earlier windows stay on their tab, newest first, up to CARRY_CAP. The ones that leave go
+      // to the tab's dropped list, with why: Jira no longer returns them, their project or the tab's settings, or the cap.
+      // Reviewed rows, and Recent rows now on New Tickets, aren't dropped: they leave on purpose.
+      const newest = (a, b) => (toDate(b.seen) || 0) - (toDate(a.seen) || 0);
+      const carry = (prev, skip, x) => {
+        const kept = [], dropped = [];
+        const drop = (row, reason) => dropped.push({ ...rowCopy(row), seen: row.seen || null, reason });
+        for (const old of prev) {
+          if (!old || !old.key || skip.has(old.key) || isReviewed(old)) continue;
+          const row = current({ ...old, carried: true });
+          if (!row) { drop(old, 'gone'); continue; }
+          const why = dropReason(x, row);
+          if (why) drop(row, why); else kept.push(row);
+        }
+        kept.sort(newest);
+        for (const row of kept.slice(CARRY_CAP)) drop(row, 'cap');
+        return { rows: kept.slice(0, CARRY_CAP), dropped: dropped.sort(newest) };
+      };
       // A carried New ticket updated in this window takes the fresher data and stays on New.
       const carriedNew = carry(rowsOf(state.tabs.new), new Set(freshNew.map((x) => x.key)), f.new);
-      const newRows = freshNew.concat(carriedNew);
+      const newRows = freshNew.concat(carriedNew.rows);
       const onNew = new Set(newRows.map((x) => x.key));
       const recentFresh = freshRecent.filter((x) => !onNew.has(x.key));
       const carriedRecent = carry(rowsOf(state.tabs.recent), new Set([...onNew, ...recentFresh.map((x) => x.key)]), f.recent);
       const meta = (id) => ({ jql: shown(id), issueTypes: f[id].issueTypes, statuses: f[id].statuses, ignoreStatuses: f[id].ignoreStatuses });
-      await state.db.doc('tabs/new').set({ rows: newRows, total: totalOf(dNew, freshNew), carried: carriedNew.length, ...meta('new') });
-      await state.db.doc('tabs/recent').set({ rows: recentFresh.concat(carriedRecent), total: totalOf(dRecent, freshRecent), carried: carriedRecent.length, ...meta('recent') });
+      await state.db.doc('tabs/new').set({ rows: newRows, total: totalOf(dNew, freshNew), carried: carriedNew.rows.length, dropped: carriedNew.dropped, ...meta('new') });
+      await state.db.doc('tabs/recent').set({ rows: recentFresh.concat(carriedRecent.rows), total: totalOf(dRecent, freshRecent), carried: carriedRecent.rows.length, dropped: carriedRecent.dropped, ...meta('recent') });
       await state.db.doc('tabs/mine').set({ rows: mineRows, total: totalOf(dMine, mineRows), ...meta('mine') });
       // Flagged tickets' current rows, for the Flagged tab; the flags themselves are the user's and stay as they are.
       if (rechecked) {
