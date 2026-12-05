@@ -1,6 +1,8 @@
 // Local stand-in for window.claude so template.html can be previewed outside claude.ai.
 // window.__previewState: 'full' (default) | 'none' (no refresh yet) | 'empty' | 'slow' | 'oldtabs' (only tabs/new exists)
 //   | 'noschedule' (no scheduled refresh set up) | 'legacyhide' (New Tickets saved with the older list of statuses to hide)
+//   | 'stale' (last refreshed yesterday: the page refreshes on open, behind the "What you missed" overlay) | 'stalefail' (that refresh fails)
+//   | 'nothingmissed' (everything reviewed and nothing changed since the last visit: no overlay)
 (() => {
   const mode = window.__previewState || 'full';
   const now = Date.now();
@@ -58,7 +60,34 @@
     docs['settings/main'] = { tabs: { new: { issueTypes: [], ignoreStatuses: ['Blocked'] } } };
     docs['tabs/new'] = { ...docs['tabs/new'], rows: newRows.filter((x) => !x.carried), carried: 0, ignoreStatuses: ['Blocked'] };
   }
+  // The last visit, for the "What you missed" overlay: 22 hours ago by default, so all three of its groups show.
+  let lastVisit = iso(22 * H);
+  // 'stalefail': the same, but Jira doesn't answer, so the overlay keeps the old rows and says so.
+  if (mode === 'stalefail') window.__mcpFail = 'server_unavailable';
+  if (mode === 'stale' || mode === 'stalefail') {
+    const y = new Date(now);
+    y.setDate(y.getDate() - 1);
+    y.setHours(9, 0, 0, 0);
+    docs['refresh/main'] = { ...docs['refresh/main'], at: y.toISOString(), since: new Date(y.getTime() - 24 * H).toISOString() };
+    for (const p of ['tabs/new', 'tabs/recent']) docs[p] = { ...docs[p], rows: docs[p].rows.map((x) => (x.carried ? x : { ...x, seen: y.toISOString() })) };
+    lastVisit = new Date(y.getTime() + H).toISOString();
+  }
+  if (mode === 'nothingmissed') {
+    for (const x of newRows.concat(recentRows)) docs['reviews/' + x.key] = { reviewedAt: iso(0.2 * H), updated: x.updated };
+    lastVisit = iso(0.5 * H);
+  }
   window.__mockDocs = docs;
+
+  // Browser storage is blocked in local previews, so the page gets an in-memory stand-in, seeded with the last visit.
+  // Choices last until reload.
+  const store = new Map([['jira-dashboard-last-visit', lastVisit]]);
+  window.__mockStorage = store;
+  try {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
+    });
+  } catch (e) { /* keep the browser's own storage */ }
 
   const meta = { fromCache: false, hasPendingWrites: false };
   const snap = (path) => ({ id: path.split('/').pop(), exists: path in docs, data: () => docs[path], metadata: meta });
