@@ -87,7 +87,7 @@ tab doesn't show or Jira no longer returns it.
   can collapse, and an **Auto / Light / Dark** switch sets the theme. Each
   device remembers them.
 - A small pixel character stands left of the title: moving while the page is
-  idle, typing at his desk while a refresh runs, and with his face in his
+  idle (in a scene picked at random: working, thinking, jogging or dozing), typing at his desk while a refresh runs, and with his face in his
   hand when a refresh or a save fails. He holds still if your system asks
   for less motion. He is drawn inside the page, so he needs no extra files.
 
