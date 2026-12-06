@@ -185,7 +185,7 @@ When the user asks in chat to change a tab's settings ("only bugs on New Tickets
 ## The page
 
 The page shows:
-- **Header:** "Jira Dashboard", the Jira site and tracked projects, when it was refreshed (`refresh/main.at`) and, if there's a schedule, the next scheduled refresh, and a **Refresh** button.
+- **Header:** the pixel character from skill-buddy, "Jira Dashboard", the Jira site and tracked projects, when it was refreshed (`refresh/main.at`) and, if there's a schedule, the next scheduled refresh, and a **Refresh** button.
 - **Theme switch:** Auto, Light or Dark. Auto follows claude.ai's theme; each device remembers its own choice in browser storage.
 - **Tabs:** New Tickets, Recent, My Tickets and Flagged. New Tickets and Recent count the tickets left to review; My Tickets counts its tickets; Flagged counts its flags, once there are any.
 - **Summary**, for the tab shown: how many tickets ("6 new tickets since Fri 8:00", "4 tickets updated since Fri 8:00", "12 open tickets assigned to you", "3 tickets flagged for discussion"), how many to review and from earlier days, and the split by project and by status category.
