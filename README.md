@@ -86,10 +86,10 @@ tab doesn't show or Jira no longer returns it.
   **List / By type** switch groups the rows by ticket type in sections you
   can collapse, and an **Auto / Light / Dark** switch sets the theme. Each
   device remembers them.
-- A small pixel character stands left of the title: still while the page is
-  idle, typing at his desk while a refresh runs (still if your system asks
-  for less motion), and with his face in his hand when a refresh or a save
-  fails. He is drawn inside the page, so he needs no extra files.
+- A small pixel character stands left of the title: moving while the page is
+  idle, typing at his desk while a refresh runs, and with his face in his
+  hand when a refresh or a save fails. He holds still if your system asks
+  for less motion. He is drawn inside the page, so he needs no extra files.
 
 ## How it refreshes
 
